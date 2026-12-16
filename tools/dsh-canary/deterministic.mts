@@ -57,10 +57,11 @@ export function createDeterministicAdapter(Base: typeof LlmAdapter) {
       // Runtime context is also model-visible as role=user. Select the actual
       // submitted user message (including caller-delivered subagent tasks), not
       // a later context projection; exact synthetic text admission stays below.
-      const user = options.messages.findLast(message => message.role === 'user' && (message.source?.kind === 'user' || message.source?.kind === 'agent-message'));
+      const sourceKind = (message: { source?: { kind?: string } }) => message.source?.kind;
+      const user = options.messages.findLast(message => message.role === 'user' && (sourceKind(message) === 'user' || sourceKind(message) === 'agent-message'));
       const textBlocks = user?.content.filter(block => block.type === 'text').map(block => block.text) ?? [];
       const joined = textBlocks.join('');
-      const text = user?.source?.kind === 'agent-message' && textBlocks.length >= 2 && /^Agent .+ sent a message: $/.test(textBlocks[0])
+      const text = user && sourceKind(user) === 'agent-message' && textBlocks.length >= 2 && /^Agent .+ sent a message: $/.test(textBlocks[0])
         ? textBlocks.slice(1).join('')
         : joined;
       const kind = (Object.entries(PROMPTS).find(([, prompt]) => prompt === text)?.[0]) as Kind | undefined;

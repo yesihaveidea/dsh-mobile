@@ -73,6 +73,8 @@ export interface HostBaseConfiguration {
   tls?: { certPath: string; keyPath: string };
   /** Must remain false outside explicit local test/development composition. */
   allowInsecureLoopback?: boolean;
+  /** Optional local-owner gate: exact peer IPs or CIDRs allowed to reach the mobile API. */
+  allowedRemoteAddresses?: string[];
   relay?: RelayConfiguration;
 }
 /** Omitting workspaceSource preserves the original explicit-list configuration. */

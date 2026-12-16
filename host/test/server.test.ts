@@ -39,11 +39,12 @@ class TestAdapter implements HostAdapter {
   async cancel() {}
 }
 
-async function setup(t: TestContext, adapter: HostAdapter = new TestAdapter(), extra: { dispatchTimeoutMs?: number } = {}) {
+async function setup(t: TestContext, adapter: HostAdapter = new TestAdapter(), extra: { dispatchTimeoutMs?: number; allowedRemoteAddresses?: string[] } = {}) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-mobile-server-')));
   mkdirSync(join(dir, 'alpha')); mkdirSync(join(dir, 'beta'));
-  const config: HostConfiguration = { hostName: 'Test fixture only', bind: '127.0.0.1', port: 0, statePath: join(dir, 'host.sqlite'), allowInsecureLoopback: true, workspaces: ['alpha', 'beta'].map(id => ({ id, name: id, path: join(dir, id) })) };
-  const host = await startHostServer({ config, adapter, ...extra });
+  const { allowedRemoteAddresses, ...serverOptions } = extra;
+  const config: HostConfiguration = { hostName: 'Test fixture only', bind: '127.0.0.1', port: 0, statePath: join(dir, 'host.sqlite'), allowInsecureLoopback: true, ...(allowedRemoteAddresses ? { allowedRemoteAddresses } : {}), workspaces: ['alpha', 'beta'].map(id => ({ id, name: id, path: join(dir, id) })) };
+  const host = await startHostServer({ config, adapter, ...serverOptions });
   const baseUrl = (await host.start()).baseUrl;
   const hosts = [host];
   t.after(async () => { for (const item of hosts) await item.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -58,6 +59,18 @@ async function setup(t: TestContext, adapter: HostAdapter = new TestAdapter(), e
   }
   return { host, hosts, config, adapter, baseUrl, request, pair };
 }
+
+test('configured remote-address allowlist refuses non-approved peers before pairing or auth', async t => {
+  const denied = await setup(t, new TestAdapter(), { allowedRemoteAddresses: ['10.66.0.4', '10.66.0.5'] });
+  assert.equal((await denied.request('/capabilities')).status, 404);
+  assert.equal((await denied.request('/pairings', undefined, 'POST', { pairingToken: 'a'.repeat(43), deviceName: 'Fixture' })).status, 404);
+  const allowed = await setup(t, new TestAdapter(), { allowedRemoteAddresses: ['127.0.0.0/8'] });
+  assert.equal((await allowed.request('/capabilities')).status, 401, 'an approved CIDR peer reaches normal bearer authentication');
+  const { deviceToken } = await allowed.pair();
+  assert.equal((await allowed.request('/capabilities', deviceToken)).status, 200);
+  const wrongCidr = await setup(t, new TestAdapter(), { allowedRemoteAddresses: ['10.66.0.0/24'] });
+  assert.equal((await wrongCidr.request('/capabilities')).status, 404, 'a non-matching CIDR stays denied');
+});
 
 test('blank sessions are hidden only in the index, mobile creates remain visible across restart', async t => {
   const adapter = new TestAdapter();

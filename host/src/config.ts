@@ -22,6 +22,21 @@ export interface PreparedConfiguration {
   certificatePem?: string;
 }
 export function isLoopbackBind(bind: string): boolean { return bind === '127.0.0.1' || bind === 'localhost' || bind === '::1'; }
+/** Exact IP or CIDR; IPv4-mapped addresses normalize to IPv4 so listener and config compare identically. */
+function normalizePeerNetwork(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 64) return undefined;
+  const slash = value.indexOf('/');
+  const rawAddress = slash < 0 ? value : value.slice(0, slash);
+  const rawPrefix = slash < 0 ? undefined : value.slice(slash + 1);
+  const address = rawAddress.startsWith('::ffff:') ? rawAddress.slice(7) : rawAddress;
+  const family = isIP(address);
+  if (!family) return undefined;
+  if (rawPrefix === undefined) return address;
+  if (!/^(?:0|[1-9][0-9]?)$/.test(rawPrefix)) return undefined;
+  const prefix = Number(rawPrefix);
+  if (prefix > (family === 4 ? 32 : 128)) return undefined;
+  return `${address}/${prefix}`;
+}
 export function isHttpDevelopmentBind(bind: string): boolean { return bind === '127.0.0.1' || bind === 'localhost'; }
 export function validOpaqueId(id: unknown): id is string { return typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id); }
 
@@ -44,6 +59,17 @@ export async function prepareConfiguration(input: HostConfiguration, options: { 
     if (typeof hostName !== 'string' || !hostName.trim() || Buffer.byteLength(hostName) > 128 || /[\x00-\x1f\x7f]/.test(hostName)) throw new HostError('invalid_config');
     if (typeof bind !== 'string' || (!isIP(bind) && bind !== 'localhost') || !Number.isInteger(port) || port < 0 || port > 65535) throw new HostError('invalid_config');
     if (raw.allowInsecureLoopback !== undefined && typeof raw.allowInsecureLoopback !== 'boolean') throw new HostError('invalid_config');
+    if (raw.allowedRemoteAddresses !== undefined) {
+      if (!Array.isArray(raw.allowedRemoteAddresses) || raw.allowedRemoteAddresses.length < 1 || raw.allowedRemoteAddresses.length > 64) throw new HostError('invalid_config');
+      const allowed = new Set<string>();
+      for (const address of raw.allowedRemoteAddresses) {
+        const normalized = normalizePeerNetwork(address);
+        if (!normalized) throw new HostError('invalid_config');
+        allowed.add(normalized);
+      }
+      if (!allowed.size) throw new HostError('invalid_config');
+      (raw as LocalHostConfiguration).allowedRemoteAddresses = [...allowed];
+    }
     if (!raw.tls && !(raw.allowInsecureLoopback === true && isHttpDevelopmentBind(bind))) throw new HostError('invalid_config');
     if (raw.allowInsecureLoopback && !isHttpDevelopmentBind(bind)) throw new HostError('invalid_config');
     if (typeof raw.statePath !== 'string' || !isAbsolute(raw.statePath)) throw new HostError('invalid_config');
@@ -66,6 +92,7 @@ export async function prepareConfiguration(input: HostConfiguration, options: { 
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     const config: PreparedLocalHostConfiguration = { hostName: hostName.trim(), bind, port, statePath, workspaces, ...(raw.workspaceSource ? { workspaceSource: raw.workspaceSource } : {}) };
     if (raw.allowInsecureLoopback === true) config.allowInsecureLoopback = true;
+    if (raw.allowedRemoteAddresses !== undefined) config.allowedRemoteAddresses = [...raw.allowedRemoteAddresses];
     if (raw.publicUrl !== undefined) config.publicUrl = validateBaseUrl(raw.publicUrl, raw.allowInsecureLoopback === true).href.replace(/\/$/, '');
     if (raw.includeCertificatePem !== undefined) {
       if (typeof raw.includeCertificatePem !== 'boolean') throw new HostError('invalid_config');

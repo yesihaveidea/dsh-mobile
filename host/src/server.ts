@@ -14,6 +14,7 @@ import { createServer as createHttpServer } from 'node:http';
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import type { Server as HttpsServer } from 'node:https';
+import { BlockList, isIP } from 'node:net';
 import { prepareConfiguration } from './config.ts';
 import { errorEnvelope, HostError, publicError } from './errors.ts';
 import { HostState, hashSecret, allowsWorkspace } from './state.ts';
@@ -48,6 +49,30 @@ export interface MobileHostServer {
   close(): Promise<void>;
 }
 const BODY_LIMIT = 64 * 1024;
+/** A configured peer allowlist is checked before routing, authentication or body parsing. */
+function remoteAllowlist(entries: readonly string[] | undefined): BlockList | undefined {
+  if (entries === undefined) return undefined;
+  const allowed = new BlockList();
+  for (const entry of entries) {
+    const separator = entry.indexOf('/');
+    const address = separator < 0 ? entry : entry.slice(0, separator);
+    const rawPrefix = separator < 0 ? undefined : entry.slice(separator + 1);
+    const family = isIP(address);
+    if (!family) throw new HostError('invalid_config');
+    const type = family === 4 ? 'ipv4' : 'ipv6';
+    if (rawPrefix === undefined) allowed.addAddress(address, type);
+    else allowed.addSubnet(address, Number(rawPrefix), type);
+  }
+  return allowed;
+}
+function remoteAddressAllowed(req: IncomingMessage, allowed: BlockList | undefined): boolean {
+  if (allowed === undefined) return true;
+  const raw = req.socket.remoteAddress;
+  if (!raw) return false;
+  const address = raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+  const family = isIP(address);
+  return family !== 0 && allowed.check(address, family === 4 ? 'ipv4' : 'ipv6');
+}
 
 class RateLimiter {
   private readonly entries = new Map<string, { count: number; until: number }>();
@@ -105,6 +130,7 @@ async function bodyJson(req: IncomingMessage, signal: AbortSignal): Promise<Reco
 export async function createHostServer(options: HostServerOptions): Promise<MobileHostServer> {
   const prepared = await prepareConfiguration(options.config, { allowInsecureRelayLoopback: options.allowInsecureRelayLoopback === true });
   const config = prepared.config, adapter = options.adapter;
+  const allowedRemote = remoteAllowlist(config.allowedRemoteAddresses);
   const workspaceSource = options.workspaceSource ?? await createWorkspaceSource(config);
   if (options.heartbeatMs !== undefined && (!Number.isInteger(options.heartbeatMs) || options.heartbeatMs < 10 || options.heartbeatMs > 20_000)) throw new HostError('invalid_config');
   if (options.dispatchTimeoutMs !== undefined && (!Number.isInteger(options.dispatchTimeoutMs) || options.dispatchTimeoutMs < 10 || options.dispatchTimeoutMs > 600_000)) throw new HostError('invalid_config');
@@ -532,6 +558,9 @@ export async function createHostServer(options: HostServerOptions): Promise<Mobi
   async function route(req: IncomingMessage, res: ServerResponse, signal: AbortSignal): Promise<void> {
     pruneUploads(); await Promise.all([...cleanups]);
     if (closing) throw new HostError('unavailable');
+    // Owner-configured VPN/peer scope. Refuse before auth/body parsing so non-VPN LAN clients
+    // cannot probe pairing, spend rate limits, or exercise any mobile API surface.
+    if (!remoteAddressAllowed(req, allowedRemote)) throw new HostError('not_found');
     // No browser surface, cookies, CORS or query credentials. A native client has no Origin.
     if (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined) throw new HostError('forbidden');
     if (!req.url?.startsWith('/v1/') || /[#\x00-\x20\\]/.test(req.url)) throw new HostError('invalid_request');

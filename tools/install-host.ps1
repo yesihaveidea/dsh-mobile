@@ -156,13 +156,13 @@ if (-not $ConfigPath) { $ConfigPath=Join-Path $base 'host/host.json' }
 $ConfigPath=Assert-LocalPath $ConfigPath
 Assert-OutsideGit $base; Assert-OutsideGit ([IO.Path]::GetDirectoryName($ConfigPath))
 $DshHome=Assert-LocalPath $DshHome
-$profile=Join-Path $DshHome 'profiles/web'
-if (-not (Test-Path -LiteralPath $profile -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $profile 'package.json') -PathType Leaf)) { throw 'DSH_HOME must contain the installed profiles/web/package.json. Nothing will be created there.' }
+$profile=Join-Path $DshHome 'profiles/desktop'
+if (-not (Test-Path -LiteralPath $profile -PathType Container) -or -not (Test-Path -LiteralPath (Join-Path $profile 'package.json') -PathType Leaf)) { throw 'DSH_HOME must contain the installed profiles/desktop/package.json. Nothing will be created there.' }
 $patchPath=Assert-LocalPath (Join-Path $profile 'cordis.patch.yml')
 if ((& node --version) -notmatch '^v24\.') { throw 'Node 24.x required.' }
 $global:LASTEXITCODE=0
 $version=((& $DshCommand --version) | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $version -cnotin @('0.2.0-rc.2','0.2.1-alpha.1','0.2.1-rc.5','0.2.2-rc.5','0.2.3-alpha.4','0.3.0-rc.1')) { throw 'Supported DSH versions: 0.2.0-rc.2, 0.2.1-alpha.1, 0.2.1-rc.5, 0.2.2-rc.5, 0.2.3-alpha.4, 0.3.0-rc.1. Check dsh --version.' }
+if ($LASTEXITCODE -ne 0 -or $version -cnotin @('0.2.0-rc.2','0.2.1-alpha.1','0.2.1-rc.5','0.2.2-rc.5','0.2.3-alpha.4','0.3.0-rc.1','0.3.0-rc.3')) { throw 'Supported DSH versions: 0.2.0-rc.2, 0.2.1-alpha.1, 0.2.1-rc.5, 0.2.2-rc.5, 0.2.3-alpha.4, 0.3.0-rc.1, 0.3.0-rc.3. Check dsh --version.' }
 $current=Read-Patch; $oldBlock=Marked-Block $current
 $placeholder="$begin`n# Unmounted companion; immutable plugin/private credentials retained.`n$end"
 $receipt=$null

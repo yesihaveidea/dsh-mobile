@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createDeterministicAdapter, ephemeralBrowserCredentials, PROVIDER, MODEL } from './deterministic.mts';
 
-const VERIFIED_VERSIONS = ['0.2.0-rc.2', '0.2.1-alpha.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.1'];
+const VERIFIED_VERSIONS = ['0.2.0-rc.2', '0.2.1-alpha.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.1', '0.3.0-rc.3'];
 function componentsFor(version) {
   const isV022 = version.startsWith('0.2.2-');
   const isV023OrNewer = version.startsWith('0.2.3-') || version.startsWith('0.3.');
