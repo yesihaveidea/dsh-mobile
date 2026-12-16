@@ -13,8 +13,8 @@ android {
         applicationId = "dev.dshmobile.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.0.0-preview.3"
+        versionCode = 24
+        versionName = "1.0.0-preview.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
