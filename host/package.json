@@ -1,6 +1,6 @@
 {
   "name": "dsh-mobile-host",
-  "version": "1.0.0-preview.5",
+  "version": "1.0.0-preview.6",
   "license": "GPL-3.0-or-later",
   "description": "Native mobile companion host plugin for an existing DeepSeek Harness runtime",
   "private": true,
